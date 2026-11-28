@@ -36,6 +36,8 @@ export function extractAllPmcids(text: string): string[] {
 interface PubMedModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Callback to add a fetched article as an attachment in the chat */
+  onAddToChat?: (pmcid: string, title: string, content: string) => void;
 }
 
 interface FetchResult {
@@ -46,12 +48,61 @@ interface FetchResult {
   errors: Array<{ id: string; error: string }>;
 }
 
-export function PubMedModal({ isOpen, onClose }: PubMedModalProps) {
+/** Extract readable text content from a PMC article data object */
+function extractArticleText(data: Record<string, unknown>): string {
+  const parts: string[] = [];
+
+  // Title
+  if (data.title) parts.push(`Title: ${data.title}\n`);
+
+  // Abstract
+  if (data.abstract) parts.push(`Abstract:\n${data.abstract}\n`);
+
+  // Body sections
+  if (Array.isArray(data.body)) {
+    for (const section of data.body as Array<Record<string, unknown>>) {
+      extractSectionText(section, parts, 0);
+    }
+  }
+
+  // PDF text fallback
+  if (data.pdf_text) {
+    parts.push(`\n${data.pdf_text}`);
+  }
+
+  return parts.join("\n");
+}
+
+function extractSectionText(
+  section: Record<string, unknown>,
+  parts: string[],
+  depth: number,
+): void {
+  if (section.heading) {
+    const prefix = "#".repeat(Math.min(depth + 2, 4));
+    parts.push(`${prefix} ${section.heading}\n`);
+  }
+
+  if (Array.isArray(section.paragraphs)) {
+    for (const p of section.paragraphs) {
+      parts.push(String(p));
+    }
+  }
+
+  if (Array.isArray(section.subsections)) {
+    for (const sub of section.subsections as Array<Record<string, unknown>>) {
+      extractSectionText(sub, parts, depth + 1);
+    }
+  }
+}
+
+export function PubMedModal({ isOpen, onClose, onAddToChat }: PubMedModalProps) {
   const [rows, setRows] = useState<string[]>([""]);
   const [outputDir, setOutputDir] = useState("output/pubmed");
   const [dirHandle, setDirHandle] = useState<FileSystemDirectoryHandle | null>(null);
   const [isPasteModalOpen, setIsPasteModalOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
+  const [downloadEnabled, setDownloadEnabled] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [statusText, setStatusText] = useState("");
@@ -85,6 +136,7 @@ export function PubMedModal({ isOpen, onClose }: PubMedModalProps) {
         const handle = (await window.showDirectoryPicker()) as FileSystemDirectoryHandle;
         setDirHandle(handle);
         setOutputDir(handle.name);
+        setDownloadEnabled(true);
       } catch (err: unknown) {
         if (err instanceof Error && err.name !== "AbortError") {
           console.error("Directory picker error:", err);
@@ -95,6 +147,7 @@ export function PubMedModal({ isOpen, onClose }: PubMedModalProps) {
       if (custom) {
         setOutputDir(custom);
         setDirHandle(null);
+        setDownloadEnabled(true);
       }
     }
   };
@@ -161,7 +214,7 @@ export function PubMedModal({ isOpen, onClose }: PubMedModalProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pmcids: uniquePmcids,
-          output_dir: outputDir.trim() || "output/pubmed",
+          output_dir: downloadEnabled ? (outputDir.trim() || "output/pubmed") : "output/pubmed",
         }),
       });
 
@@ -172,7 +225,8 @@ export function PubMedModal({ isOpen, onClose }: PubMedModalProps) {
 
       const data: FetchResult = await res.json();
 
-      if (dirHandle) {
+      // Save to local directory if download is enabled
+      if (downloadEnabled && dirHandle) {
         for (const item of data.saved) {
           if (item.data) {
             try {
@@ -194,6 +248,18 @@ export function PubMedModal({ isOpen, onClose }: PubMedModalProps) {
       setStatusText(
         `Done: ${data.saved.length} saved, ${data.skipped.length} skipped, ${data.errors.length} errors.`
       );
+
+      // If onAddToChat callback is provided, automatically add each fetched article to chat
+      if (onAddToChat && data.saved.length > 0) {
+        for (const item of data.saved) {
+          if (item.data) {
+            const articleData = item.data as Record<string, unknown>;
+            const textContent = extractArticleText(articleData);
+            const title = (articleData.title as string) || item.id;
+            onAddToChat(item.id, title, textContent);
+          }
+        }
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to fetch articles";
       setError(msg);
@@ -305,28 +371,43 @@ export function PubMedModal({ isOpen, onClose }: PubMedModalProps) {
               </button>
             </div>
 
-            <div className="pmc-save-row">
-              <label htmlFor="pmc-output-dir">Save to:</label>
-              <input
-                id="pmc-output-dir"
-                type="text"
-                className="pmc-save-input"
-                value={outputDir}
-                onChange={(e) => {
-                  setOutputDir(e.target.value);
-                  setDirHandle(null);
-                }}
-                disabled={loading}
-              />
-              <button
-                type="button"
-                className="pmc-subtle-btn pmc-browse-btn"
-                onClick={handleBrowseDirectory}
-                disabled={loading}
-              >
-                Browse...
-              </button>
+            {/* Download toggle */}
+            <div className="pmc-download-toggle">
+              <label className="pmc-toggle-label">
+                <input
+                  type="checkbox"
+                  checked={downloadEnabled}
+                  onChange={(e) => setDownloadEnabled(e.target.checked)}
+                  disabled={loading}
+                />
+                Also save files to disk
+              </label>
             </div>
+
+            {downloadEnabled && (
+              <div className="pmc-save-row">
+                <label htmlFor="pmc-output-dir">Save to:</label>
+                <input
+                  id="pmc-output-dir"
+                  type="text"
+                  className="pmc-save-input"
+                  value={outputDir}
+                  onChange={(e) => {
+                    setOutputDir(e.target.value);
+                    setDirHandle(null);
+                  }}
+                  disabled={loading}
+                />
+                <button
+                  type="button"
+                  className="pmc-subtle-btn pmc-browse-btn"
+                  onClick={handleBrowseDirectory}
+                  disabled={loading}
+                >
+                  Browse...
+                </button>
+              </div>
+            )}
 
             {error && <div className="pmc-error-banner">{error}</div>}
 
@@ -346,10 +427,16 @@ export function PubMedModal({ isOpen, onClose }: PubMedModalProps) {
             {result && result.saved.length > 0 && (
               <div className="pmc-results-list">
                 <div className="pmc-results-summary">
-                  Saved {result.saved.length} article(s) to{" "}
-                  <code>
-                    {dirHandle ? `[Local Folder] ${dirHandle.name}` : result.output_dir}
-                  </code>
+                  {onAddToChat
+                    ? `Added ${result.saved.length} article(s) to chat`
+                    : `Saved ${result.saved.length} article(s)`}
+                  {downloadEnabled && (
+                    <> to{" "}
+                      <code>
+                        {dirHandle ? `[Local Folder] ${dirHandle.name}` : result.output_dir}
+                      </code>
+                    </>
+                  )}
                 </div>
                 <ul>
                   {result.saved.slice(0, 5).map((s) => (
@@ -378,7 +465,11 @@ export function PubMedModal({ isOpen, onClose }: PubMedModalProps) {
                 className="pmc-primary-btn"
                 disabled={loading}
               >
-                {loading ? "Fetching..." : "Submit"}
+                {loading
+                  ? "Fetching..."
+                  : onAddToChat
+                    ? "Fetch & Add to Chat"
+                    : "Submit"}
               </button>
             </div>
           </form>

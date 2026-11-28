@@ -847,6 +847,128 @@ html[data-theme="dark"] .main-nav a.selected {
   margin: 9px 0 0
 }
 
+/* ================= Attachment Chips ================= */
+.composer-attachments {
+  max-width: 765px;
+  margin: 0 auto 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+  max-width: 300px;
+}
+
+.attachment-chip--uploaded {
+  border-color: #478b80;
+  background: rgba(71, 139, 128, 0.08);
+}
+
+.attachment-chip--error {
+  border-color: #c94a4a;
+  background: rgba(220, 53, 69, 0.08);
+}
+
+.attachment-chip--uploading {
+  opacity: 0.7;
+}
+
+.attachment-chip svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.attachment-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.attachment-chip-size {
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.attachment-chip-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.attachment-chip-remove:hover {
+  background: var(--hover);
+  color: #c94a4a;
+}
+
+.attachment-chip-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Upload popover icon spacing */
+.upload-popover button svg {
+  flex-shrink: 0;
+  margin-right: 6px;
+}
+
+/* ================= PMC Download Toggle ================= */
+.pmc-download-toggle {
+  display: flex;
+  align-items: center;
+}
+
+.pmc-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.pmc-toggle-label input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
 .composer-error {
   color: #bc5149;
   max-width: 765px;
