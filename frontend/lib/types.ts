@@ -1,5 +1,7 @@
 export type Role = "user" | "assistant";
 
+export type EffortLevel = "low" | "medium" | "high";
+
 export interface Citation {
   title: string;
   url?: string;
@@ -71,7 +73,7 @@ export interface ChatRepository {
 
   deleteSession(id: string): Promise<void>;
 
-  sendMessage(id: string, content: string): Promise<Message>;
+  sendMessage(id: string, content: string, effort?: EffortLevel): Promise<Message>;
 
   getSuggestions(): Promise<string[]>;
 

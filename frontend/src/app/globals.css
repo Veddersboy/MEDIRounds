@@ -425,16 +425,29 @@ html[data-theme="dark"] .main-nav a.selected {
 }
 
 .composer {
+  position: relative;
   max-width: 765px;
   min-height: 51px;
   margin: 0 auto;
   border: 1px solid var(--line);
   border-radius: 11px;
   box-shadow: var(--shadow);
-  padding: 9px 9px 9px 15px;
-  display: flex;
-  align-items: end;
-  gap: 12px
+  padding: 9px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "upload input effort send";
+  align-items: center;
+  gap: 8px;
+}
+
+.composer--multiline {
+  grid-template-areas:
+    "input input input input"
+    "upload . effort send";
+}
+
+.composer--multiline .composer-input {
+  margin-bottom: 4px;
 }
 
 .composer:focus-within {
@@ -442,16 +455,37 @@ html[data-theme="dark"] .main-nav a.selected {
 }
 
 .composer textarea {
+  grid-area: input;
   resize: none;
-  flex: 1;
+  width: 100%;
+  min-width: 0;
   max-height: 160px;
-  min-height: 23px;
+  min-height: 30px;
   line-height: 22px;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--text);
-  padding: 4px 0
+  padding: 4px 0;
+  overflow-y: auto;
+}
+
+.composer-measure {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre;
+  width: max-content;
+  height: 0;
+  overflow: hidden;
+}
+
+.composer .upload-wrap {
+  grid-area: upload;
+}
+
+.composer-submit {
+  grid-area: send;
 }
 
 .composer textarea::placeholder {
@@ -493,7 +527,7 @@ html[data-theme="dark"] .main-nav a.selected {
 .upload-popover {
   position: absolute;
   bottom: calc(100% + 8px);
-  right: 0;
+  left: 0;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -524,6 +558,92 @@ html[data-theme="dark"] .main-nav a.selected {
 
 .composer .upload-popover button:hover {
   background: var(--hover);
+}
+
+.effort-wrap {
+  grid-area: effort;
+  position: relative;
+  display: flex;
+}
+
+.composer .effort-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  min-width: 76px;
+  height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.composer .effort-trigger:hover:not(:disabled),
+.composer .effort-trigger[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.composer .effort-trigger:disabled {
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.effort-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  min-width: 118px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  z-index: 20;
+}
+
+.composer .effort-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer .effort-option:hover {
+  background: var(--hover);
+}
+
+.composer .effort-option[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.effort-trigger svg,
+.effort-option svg {
+  flex-shrink: 0;
 }
 
 /* ================= PMC Scraper Modal ================= */
