@@ -11,6 +11,8 @@ from app.schemas import CurrentUserSchema
 from app.routers.chats import router as chats_router
 from app.routers.settings import router as settings_router
 from app.suggestions import load_suggestions, refresh_suggestions
+from app.routers.pubmed import router as pubmed_router
+from app.routers.upload import router as upload_router
 
 app = FastAPI(
     title="MediRounds App API",
@@ -30,6 +32,8 @@ app.add_middleware(
 
 app.include_router(chats_router)
 app.include_router(settings_router)
+app.include_router(pubmed_router)
+app.include_router(upload_router)
 
 
 @app.get("/")
