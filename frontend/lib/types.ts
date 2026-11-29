@@ -6,12 +6,32 @@ export interface Citation {
   detail?: string;
 }
 
+export interface Attachment {
+  id: string;
+  name: string;
+  type: "pdf" | "pmc";
+  /** Size in bytes (for PDFs) */
+  size?: number;
+  /** The File object for PDFs — used to upload */
+  file?: File;
+  /** PMC article ID */
+  pmcid?: string;
+  /** PMC article text content (for uploading to RAG) */
+  pmcContent?: string;
+  /** Upload status */
+  status: "pending" | "uploading" | "uploaded" | "error";
+  /** Error message if upload failed */
+  error?: string;
+}
+
 export interface Message {
   id: string;
   role: Role;
   content: string;
   createdAt: string;
   citations?: Citation[];
+  /** Attachments shown with the message */
+  attachments?: Attachment[];
 }
 
 export interface ChatSession {
