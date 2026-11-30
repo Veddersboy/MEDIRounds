@@ -2,22 +2,24 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# Enable yarn & pnpm via corepack, and install bun
-RUN corepack enable && npm install -g bun
+COPY package*.json ./
 
-# Copy package.json and whichever lockfile exists
-COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* bun.lockb* bun.lock* ./
-
-# Auto-detect lockfile and install dependencies
-RUN if [ -f yarn.lock ]; then yarn install; \
-    elif [ -f pnpm-lock.yaml ]; then pnpm install; \
-    elif [ -f bun.lockb ] || [ -f bun.lock ]; then bun install; \
-    else npm install; \
-    fi
+RUN npm ci
 
 COPY . .
 
-EXPOSE 3000
+ARG NEXT_PUBLIC_API_BASE_URL
+ARG NEXT_PUBLIC_DATA_MODE
 
-# Auto-detect lockfile and run Next.js dev server
-CMD ["sh", "-c", "if [ -f yarn.lock ]; then yarn dev; elif [ -f pnpm-lock.yaml ]; then pnpm dev; elif [ -f bun.lockb ] || [ -f bun.lock ]; then bun dev; else npm run dev; fi"]
+ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
+ENV NEXT_PUBLIC_DATA_MODE=$NEXT_PUBLIC_DATA_MODE
+
+RUN npm run build
+
+ENV NODE_ENV=production
+ENV PORT=8080
+ENV HOSTNAME=0.0.0.0
+
+EXPOSE 8080
+
+CMD ["npm", "run", "start"]

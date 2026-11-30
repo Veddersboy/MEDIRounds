@@ -17,6 +17,7 @@ services:
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
       - BETTER_AUTH_URL=${BETTER_AUTH_URL}
       - WATCHPACK_POLLING=true
+      - BACKEND_INTERNAL_URL=${BACKEND_INTERNAL_URL}
     depends_on:
       - backend
       - postgres

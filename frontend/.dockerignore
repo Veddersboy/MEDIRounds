@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.DS_Store
+.env
+.env.*
+npm-debug.log
+README.md
+CLAUDE.md
+AGENTS.md
