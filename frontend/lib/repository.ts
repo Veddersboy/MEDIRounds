@@ -252,9 +252,9 @@ export const mockRepository: ChatRepository = {
 
 // FastAPI Configuration
 
-const base =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
-  "http://localhost:8000";
+// API requests use the same frontend hostname.
+// Next.js forwards them to FastAPI through the API proxy.
+const base = "";
 
 async function request<T>(
   path: string,
