@@ -1,5 +1,4 @@
 
-import os
 import logging
 import re
 from datetime import datetime
@@ -13,8 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
-from app.database import get_db
-from app.models import AuthUser, ChatSession
+from app.database import get_db, settings
+from app.models import AuthUser, ChatSession, HiddenConversation, UserSettings
 
 logger = logging.getLogger(__name__)
 
@@ -23,9 +22,10 @@ router = APIRouter(
     tags=["Chats"],
 )
 
-CHATBOT_API_URL = os.getenv(
-    "CHATBOT_API_URL", ""
-).rstrip("/")
+CHATBOT_API_URL = (settings.CHATBOT_API_URL or "").rstrip("/")
+
+# Backs up the hidden_conversations table, in case saving a conversation's ID fails.
+HIDDEN_CONVERSATION_TITLE = "__medirounds_suggestions__"
 
 
 class SendMessageRequest(BaseModel):
@@ -45,6 +45,36 @@ def require_chatbot_url() -> str:
     return CHATBOT_API_URL
 
 
+def rag_headers(user_id: str, accept: str) -> dict[str, str]:
+    headers = {
+        "X-User-ID": user_id,
+        "Accept": accept,
+    }
+
+    api_key = settings.CHATBOT_API_KEY
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    return headers
+
+
+def check_rag_status(response: httpx.Response) -> None:
+    if response.status_code == 404:
+        raise HTTPException(
+            status_code=404,
+            detail="RAG resource not found",
+        )
+
+    if response.is_error:
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "RAG service returned HTTP "
+                f"{response.status_code}"
+            ),
+        )
+
+
 async def rag_request(
     method: str,
     path: str,
@@ -53,15 +83,6 @@ async def rag_request(
 ) -> Any:
     base_url = require_chatbot_url()
 
-    headers = {
-        "X-User-ID": user_id,
-        "Accept": "application/json",
-    }
-
-    api_key = os.getenv("CHATBOT_API_KEY")
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-
     try:
         async with httpx.AsyncClient(
             timeout=120.0,
@@ -69,38 +90,26 @@ async def rag_request(
             response = await client.request(
                 method,
                 f"{base_url}{path}",
-                headers=headers,
+                headers=rag_headers(user_id, "application/json"),
                 json=payload,
             )
 
-            if response.status_code == 404:
-                raise HTTPException(
-                    status_code=404,
-                    detail="RAG resource not found",
-                )
+            check_rag_status(response)
 
-            if response.is_error:
-                raise HTTPException(
-                    status_code=502,
-                    detail=(
-                        "RAG service returned HTTP "
-                        f"{response.status_code}"
-                    ),
-                )
+            # Successful deletes have no body.
+            if response.status_code == 204:
+                return None
 
             if not response.content:
                 return None
 
             try:
                 return response.json()
-            except ValueError:
-                if path == "/chat":
-                    return response.text
-
+            except ValueError as exc:
                 raise HTTPException(
                     status_code=502,
                     detail="Failed to parse RAG service JSON response",
-                )
+                ) from exc
 
     except httpx.RequestError as exc:
         raise HTTPException(
@@ -139,7 +148,9 @@ def map_conversation(
 
 async def list_rag_conversations(
     user_id: str,
+    db: AsyncSession,
 ) -> list[dict]:
+    """List the user's conversations, leaving out hidden ones."""
     data = await rag_request(
         "GET",
         "/conversations",
@@ -152,7 +163,21 @@ async def list_rag_conversations(
             detail="Unexpected RAG conversations response",
         )
 
-    return data
+    # Queried after the RAG call, so a conversation hidden in the meantime is left out too.
+    hidden_ids = set(
+        await db.scalars(
+            select(HiddenConversation.conversation_id).where(
+                HiddenConversation.user_id == user_id,
+            )
+        )
+    )
+
+    return [
+        conversation
+        for conversation in data
+        if conversation["id"] not in hidden_ids
+        and conversation["title"] != HIDDEN_CONVERSATION_TITLE
+    ]
 
 
 async def list_rag_messages(
@@ -239,7 +264,8 @@ async def generate_chat_title(
             "/conversations",
             user_id,
             payload={
-                "title": "Temporary Title",
+                # hidden title keeps it out of the chat list
+                "title": HIDDEN_CONVERSATION_TITLE,
                 "domain": "medical",
             },
         )
@@ -261,31 +287,11 @@ async def generate_chat_title(
             f"User's First message: {first_message}"
         )
 
-        await rag_request(
-            "POST",
-            "/chat",
-            user_id,
-            payload={
-                "conversation_id": temp_id,
-                "message": prompt,
-            },
-        )
+        # rag_chat only returns a new, completed reply
+        reply = await rag_chat(temp_id, user_id, prompt)
 
-        messages = await list_rag_messages(
-            temp_id,
-            user_id,
-        )
-
-        assistant_messages = [
-            message for message in messages
-            if message["role"] == "assistant"
-        ]
-
-        if not assistant_messages:
-            return None
-
-        title = assistant_messages[-1]["content"].strip()
-        title = title.strip("\' ")
+        title = reply["content"].strip()
+        title = title.strip("\"' ")
         title = re.sub(r"\s+", " ", title)
 
         return title[:255] if title else None
@@ -306,6 +312,65 @@ async def generate_chat_title(
             except Exception:
                 logger.exception("Failed to delete temporary conversation")
 
+async def rag_chat(
+    conversation_id: str,
+    user_id: str,
+    content: str,
+) -> dict:
+    """Send a message and return the completed reply once it has been saved."""
+    base_url = require_chatbot_url()
+    messages_path = f"/conversations/{conversation_id}/messages"
+
+    seen_ids = {
+        message["id"]
+        for message in await rag_request("GET", messages_path, user_id)
+    }
+
+    # /chat always answers with an event stream. Read it to the end, then fetch the saved reply.
+    try:
+        async with httpx.AsyncClient(
+            timeout=120.0,
+        ) as client:
+            async with client.stream(
+                "POST",
+                f"{base_url}/chat",
+                headers=rag_headers(user_id, "text/event-stream"),
+                json={
+                    "conversation_id": conversation_id,
+                    "message": content,
+                },
+            ) as response:
+                check_rag_status(response)
+
+                async for _ in response.aiter_bytes():
+                    pass
+
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to reach RAG service",
+        ) from exc
+
+    # A failed answer also streams with HTTP 200, so only accept a new, completed reply.
+    replies = [
+        message
+        for message in await rag_request("GET", messages_path, user_id)
+        if message["role"] == "assistant"
+        and message["status"] == "completed"
+        and message["id"] not in seen_ids
+    ]
+
+    if not replies:
+        raise HTTPException(
+            status_code=502,
+            detail="RAG service did not complete its answer",
+        )
+
+    return map_message(
+        max(replies, key=lambda message: message["created_at"])
+    )
+
+
 @router.get("")
 async def list_chats(
     user: AuthUser = Depends(get_current_user),
@@ -313,7 +378,7 @@ async def list_chats(
 ):
     user_id = str(user.id)
 
-    conversations = await list_rag_conversations(user_id)
+    conversations = await list_rag_conversations(user_id, db)
 
     chats = []
 
@@ -368,7 +433,7 @@ async def get_chat(
     user_id = str(user.id)
     chat_id = str(conversation_id)
 
-    conversations = await list_rag_conversations(user_id)
+    conversations = await list_rag_conversations(user_id, db)
 
     conversation = next(
         (
@@ -398,6 +463,37 @@ async def get_chat(
 
     return map_conversation(conversation, messages, local_title,)
 
+EXPERIENCE_PROMPTS = {
+    "student": (
+        "The user is a medical student. Explain concepts from the ground up. "
+        "Define medical terminology and abbreviations on first use. "
+        "Include relevant pathophysiology to build understanding. "
+        "Use a structured, teaching-oriented tone."
+    ),
+    "resident": (
+        "The user is a medical resident. Provide evidence-based clinical reasoning "
+        "with references to current guidelines (ADA, EASD, KDIGO). "
+        "Highlight key decision points and common pitfalls. "
+        "Assume foundational medical knowledge."
+    ),
+    "fellow": (
+        "The user is a subspecialty fellow. Focus on nuanced clinical decision-making, "
+        "multimorbidity considerations, and subspecialty-specific management strategies. "
+        "Compare guideline recommendations where they diverge. "
+        "Assume strong general medical knowledge."
+    ),
+    "attending": (
+        "The user is an attending physician. Be concise and direct. "
+        "Prioritize recent guideline updates, landmark trial results, and practice-changing evidence. "
+        "Skip foundational explanations unless specifically asked."
+    ),
+    "advanced": (
+        "The user is an advanced clinician or researcher. Provide expert-level detail "
+        "including study design, statistical methodology, effect sizes, and confidence intervals. "
+        "Discuss limitations of the evidence and areas of active investigation. "
+        "Reference primary literature where possible."
+    ),
+}
 
 @router.post("/{conversation_id}/messages")
 async def send_message(
@@ -409,7 +505,7 @@ async def send_message(
     user_id = str(user.id)
     chat_id = str(conversation_id)
 
-    conversations = await list_rag_conversations(user_id)
+    conversations = await list_rag_conversations(user_id, db)
 
     if not any(
         item["id"] == chat_id
@@ -421,40 +517,26 @@ async def send_message(
         )
 
     # check to see if current message is user's first message
-    messages_before = await list_rag_messages(chat_id,user_id,)
+    messages_before = await list_rag_messages(chat_id, user_id)
 
     is_first_message = not any(
         message["role"] == "user"
         for message in messages_before
     )
 
-    result = await rag_request(
-        "POST",
-        "/chat",
-        user_id,
-        payload={
-            "conversation_id": chat_id,
-            "message": body.content,
-        },
-    )
-
-    messages = await list_rag_messages(
-        chat_id,
-        user_id,
-    )
-
-    assistant_messages = [
-        message
-        for message in messages
-        if message["role"] == "assistant"
-    ]
-
-    if not assistant_messages:
-        raise HTTPException(
-            status_code=502,
-            detail="RAG response was not persisted",
+    # Look up the user's experience level from the DB
+    user_settings = await db.scalar(
+        select(UserSettings).where(
+            UserSettings.user_id == user_id,
         )
+    )
+    experience = user_settings.experience if user_settings else ""
+    prefix = EXPERIENCE_PROMPTS.get(experience, "")
+    content = f"{prefix}\n\n{body.content}" if prefix else body.content
 
+    reply = await rag_chat(chat_id, user_id, content)
+
+    # title is generated from the raw message, without the experience prefix
     if is_first_message:
         title = await generate_chat_title(
             body.content,
@@ -468,4 +550,4 @@ async def send_message(
                 await db.rollback()
                 logger.exception("Failed to save chat title")
 
-    return assistant_messages[-1]
+    return reply

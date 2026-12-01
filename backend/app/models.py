@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Literal
 from uuid import uuid4
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, JSON, String, Text, func
@@ -126,6 +127,29 @@ class UserSettings(Base):
     theme: Mapped[str] = mapped_column(String(16), default="system", nullable=False)
     clinician_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     specialty: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    experience: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     show_disclaimer: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     enter_to_send: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     user: Mapped[AuthUser] = relationship(back_populates="settings")
+
+
+class HiddenConversation(Base):
+    __tablename__ = "hidden_conversations"
+    __table_args__ = (Index("ix_hidden_conversations_user_created", "user_id", "created_at"),)
+
+    # ID assigned by the RAG.
+    conversation_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+# The per-user record of auto-generated research recomendations
+class ResearchRecommendations(Base):
+    __tablename__ = "research_recommendations"
+
+    user_id: Mapped[str] = mapped_column(Text, ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
+    questions: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    # Not defined until the first set of generated recommendations
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when a refresh starts, so new refreshes can't interrupt old ones (we don't want multiple resets concurrently)
+    refresh_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

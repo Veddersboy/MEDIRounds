@@ -4,6 +4,7 @@ import {
   Message,
   Settings,
   defaultSettings,
+  defaultSuggestions,
 } from "./types";
 
 const SESSIONS_KEY = "rounds.demo.sessions.v1";
@@ -220,6 +221,11 @@ export const mockRepository: ChatRepository = {
     return assistant;
   },
 
+  // Retrieve suggested research questions
+  async getSuggestions() {
+    return defaultSuggestions;
+  },
+
   // Retrieve user settings
   async getSettings() {
     try {
@@ -318,12 +324,19 @@ export const apiRepository: ChatRepository = {
     );
   },
 
+  async getSuggestions() {
+    return request<string[]>("/api/v1/suggestions");
+  },
+
   async getSettings() {
-    return mockRepository.getSettings();
+    return request<Settings>("/api/v1/settings");
   },
 
   async saveSettings(settings) {
-    return mockRepository.saveSettings(settings);
+    await request<Settings>("/api/v1/settings", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    });
   },
 };
 
