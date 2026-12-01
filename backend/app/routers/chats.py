@@ -1,4 +1,6 @@
 
+import logging
+import re
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -11,7 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.database import get_db, settings
-from app.models import AuthUser, HiddenConversation, UserSettings
+from app.models import AuthUser, ChatSession, HiddenConversation, UserSettings
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/v1/chats",
@@ -96,7 +100,16 @@ async def rag_request(
             if response.status_code == 204:
                 return None
 
-            return response.json()
+            if not response.content:
+                return None
+
+            try:
+                return response.json()
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Failed to parse RAG service JSON response",
+                ) from exc
 
     except httpx.RequestError as exc:
         raise HTTPException(
@@ -122,10 +135,11 @@ def map_message(record: dict) -> dict:
 def map_conversation(
     record: dict,
     messages: list[dict] | None = None,
+    title: str | None = None,
 ) -> dict:
     return {
         "id": record["id"],
-        "title": record["title"],
+        "title": title or record["title"],
         "createdAt": record["created_at"],
         "updatedAt": record["updated_at"],
         "messages": messages or [],
@@ -191,6 +205,112 @@ async def list_rag_messages(
         key=lambda message: message["createdAt"],
     )
 
+# retrieves saved title
+async def get_local_chat_title(
+    chat_id: str,
+    user_id: str,
+    db: AsyncSession,
+) -> str | None:
+    result = await db.execute(
+        select(ChatSession).where(
+            ChatSession.id == chat_id,
+            ChatSession.user_id == user_id,
+        )
+    )
+
+    session = result.scalar_one_or_none()
+
+    return session.title if session else None
+
+# creates or updates a chat title in local database
+async def save_chat_title(
+    chat_id: str,
+    user_id: str,
+    title: str,
+    db: AsyncSession,
+) -> None:
+    result = await db.execute(
+        select(ChatSession).where(
+            ChatSession.id == chat_id,
+            ChatSession.user_id == user_id,
+        )
+    )
+
+    session = result.scalar_one_or_none()
+
+    if session:
+        session.title = title
+    else:
+        session = ChatSession(
+            id = chat_id,
+            user_id = user_id,
+            title = title,
+        )
+        db.add(session)
+
+    await db.commit()
+
+#
+async def generate_chat_title(
+    first_message: str,
+    user_id: str,
+) -> str | None:
+    temp_id = None
+
+    try:
+        # generate temp chat
+        conversation = await rag_request(
+            "POST",
+            "/conversations",
+            user_id,
+            payload={
+                # hidden title keeps it out of the chat list
+                "title": HIDDEN_CONVERSATION_TITLE,
+                "domain": "medical",
+            },
+        )
+
+        temp_id = conversation["id"]
+
+        # Title Generation Instructions
+        prompt = (
+            "Generate a concise, descriptive title based on the "
+            "user's message below.\n"
+            "Instructions:\n"
+            "- Identify the main topic or question.\n"
+            "- Make the title specific to the actual subject.\n"
+            "- Do not assume the conversation is about Type 2 Diabetes.\n"
+            "- Use clear, natural language.\n"
+            "- Keep the title under 8 words.\n"
+            "- Return only the title, without quotation marks, "
+            "explanations, or additional text.\n\n"
+            f"User's First message: {first_message}"
+        )
+
+        # rag_chat only returns a new, completed reply
+        reply = await rag_chat(temp_id, user_id, prompt)
+
+        title = reply["content"].strip()
+        title = title.strip("\"' ")
+        title = re.sub(r"\s+", " ", title)
+
+        return title[:255] if title else None
+
+    except Exception:
+        logger.exception("Title generation failed")
+        return None
+
+    # delete temporary conversation
+    finally:
+        if temp_id:
+            try:
+                await rag_request(
+                    "DELETE",
+                    f"/conversations/{temp_id}",
+                    user_id,
+                )
+            except Exception:
+                logger.exception("Failed to delete temporary conversation")
 
 async def rag_chat(
     conversation_id: str,
@@ -268,8 +388,14 @@ async def list_chats(
             user_id,
         )
 
+        local_title = await get_local_chat_title(
+            conversation["id"],
+            user_id,
+            db,
+        )
+
         chats.append(
-            map_conversation(conversation, messages)
+            map_conversation(conversation, messages, local_title,)
         )
 
     return sorted(
@@ -329,7 +455,13 @@ async def get_chat(
         user_id,
     )
 
-    return map_conversation(conversation, messages)
+    local_title = await get_local_chat_title(
+        chat_id,
+        user_id,
+        db,
+    )
+
+    return map_conversation(conversation, messages, local_title,)
 
 EXPERIENCE_PROMPTS = {
     "student": (
@@ -384,6 +516,14 @@ async def send_message(
             detail="Conversation not found",
         )
 
+    # check to see if current message is user's first message
+    messages_before = await list_rag_messages(chat_id, user_id)
+
+    is_first_message = not any(
+        message["role"] == "user"
+        for message in messages_before
+    )
+
     # Look up the user's experience level from the DB
     user_settings = await db.scalar(
         select(UserSettings).where(
@@ -394,4 +534,20 @@ async def send_message(
     prefix = EXPERIENCE_PROMPTS.get(experience, "")
     content = f"{prefix}\n\n{body.content}" if prefix else body.content
 
-    return await rag_chat(chat_id, user_id, content)
+    reply = await rag_chat(chat_id, user_id, content)
+
+    # title is generated from the raw message, without the experience prefix
+    if is_first_message:
+        title = await generate_chat_title(
+            body.content,
+            user_id,
+        )
+
+        if title:
+            try:
+                await save_chat_title(chat_id, user_id, title, db)
+            except Exception:
+                await db.rollback()
+                logger.exception("Failed to save chat title")
+
+    return reply
