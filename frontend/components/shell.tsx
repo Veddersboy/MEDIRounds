@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { authClient } from "@/src/lib/auth-client";
 
 import {
+  BookOpen,
   ChevronDown,
   Clock3,
   Menu,
@@ -214,6 +215,15 @@ export function Shell({
           >
             <Clock3 size={16} />
             Timeline
+          </Link>
+
+          <Link
+            href="/links"
+            className={pathname === "/links" ? "selected" : ""}
+            onClick={() => setMobileOpen(false)}
+          >
+          <BookOpen size={16} />
+          Articles
           </Link>
 
           <Link
