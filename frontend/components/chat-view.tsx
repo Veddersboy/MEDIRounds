@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
@@ -14,6 +14,7 @@ import {
   Plus,
   Stethoscope,
   X,
+  ChevronDown,
 } from "lucide-react";
 
 import ReactMarkdown from "react-markdown";
@@ -23,8 +24,7 @@ import { useApp } from "./app-provider";
 import { repository } from "@/lib/repository";
 import { exportChatAsPdf } from "./pdf-export";
 import { SuggestedPrompts } from "./suggested-prompts";
-import { ChatSession, Message } from "@/lib/types";
-import { Attachment, ChatSession, Message } from "@/lib/types";
+import { Attachment, ChatSession, Message, EffortLevel } from "@/lib/types";
 import { PubMedModal } from "./pubmed-modal";
 
 const apiBase =
@@ -32,11 +32,16 @@ const apiBase =
   "http://localhost:8000";
 
 function cleanUserContent(content: string) {
-  // If the prompt ends with a double newline before user content:
   const doubleNewline = content.indexOf("\n\n");
-  if (content.startsWith("The user is a") && doubleNewline !== -1) {
+
+  const hasPreprompt =
+    content.startsWith("The user is a") ||
+    content.startsWith("Response effort:");
+
+  if (hasPreprompt && doubleNewline !== -1) {
     return content.slice(doubleNewline + 2);
   }
+
   return content;
 }
 
@@ -105,6 +110,44 @@ const uid = () =>
   globalThis.crypto?.randomUUID?.() ??
   `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
+
+const effortOptions: EffortLevel[] = [
+  "low",
+  "medium",
+  "high",
+];
+
+const effortLabels: Record<EffortLevel, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+};
+
+const EFFORT_STORAGE_KEY = "rounds.chat.effort";
+
+function getChatEffort(id?: string): EffortLevel {
+  if (!id || typeof window === "undefined") {
+    return "medium";
+  }
+
+  const saved = localStorage.getItem(
+    `${EFFORT_STORAGE_KEY}.${id}`
+  );
+
+  if (saved === "low" || saved === "medium" || saved === "high") {
+    return saved;
+  }
+
+  return "medium";
+}
+
+function saveChatEffort(id: string, effort: EffortLevel) {
+  localStorage.setItem(
+    `${EFFORT_STORAGE_KEY}.${id}`,
+    effort
+  );
+}
+
 export function ChatView({ id }: { id?: string }) {
   const router = useRouter();
   const { settings, refresh } = useApp();
@@ -119,11 +162,18 @@ export function ChatView({ id }: { id?: string }) {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [pubmedModalOpen, setPubmedModalOpen] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [effort, setEffort] = useState<EffortLevel>("medium");
+  const [effortOpen, setEffortOpen] = useState(false);
+  const [multiline, setMultiline] = useState(false);
 
   const endRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLFormElement>(null);
+  const effortRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+
 
   // Load an existing conversation
   useEffect(() => {
@@ -168,6 +218,36 @@ export function ChatView({ id }: { id?: string }) {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [session?.messages.length, sending]);
+
+  useEffect(() => {
+    setEffort(getChatEffort(id));
+    setEffortOpen(false);
+  }, [id]);
+
+  // Close effort dropdown on outside click or Escape
+  useEffect(() => {
+    if (!effortOpen) return;
+
+    function handleOutsideClick(event: PointerEvent) {
+      if (!effortRef.current?.contains(event.target as Node)) {
+        setEffortOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setEffortOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [effortOpen]);
 
   // Handle PDF file selection
   const handleFileSelect = useCallback(
@@ -230,6 +310,72 @@ export function ChatView({ id }: { id?: string }) {
     []
   );
 
+  const resizeComposer = useCallback(() => {
+    const input = textarea.current;
+    const composer = composerRef.current;
+    const measure = measureRef.current;
+
+    if (!input || !composer || !measure) return;
+
+    measure.textContent = input.value || input.placeholder;
+
+    const styles = window.getComputedStyle(input);
+
+    measure.style.font = styles.font;
+    measure.style.letterSpacing = styles.letterSpacing;
+
+    const composerStyles = window.getComputedStyle(composer);
+
+    const padding =
+      parseFloat(composerStyles.paddingLeft) +
+      parseFloat(composerStyles.paddingRight);
+
+    const gap = parseFloat(composerStyles.columnGap) || 0;
+
+    const uploadWidth =
+      composer.querySelector(".upload-wrap")?.getBoundingClientRect().width ?? 34;
+
+    const effortWidth =
+      effortRef.current?.getBoundingClientRect().width ?? 76;
+
+    const submitWidth =
+      composer.querySelector(".composer-submit")?.getBoundingClientRect().width ?? 34;
+
+    const availableWidth =
+      composer.clientWidth -
+      padding -
+      uploadWidth -
+      effortWidth -
+      submitWidth -
+      gap * 3;
+
+    const shouldExpand =
+      input.value.includes("\n") ||
+      (input.value.length > 0 &&
+        measure.scrollWidth > availableWidth);
+
+    setMultiline(shouldExpand);
+
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+  }, []);
+
+  useLayoutEffect(() => {
+    resizeComposer();
+  }, [draft, multiline, effort, resizeComposer]);
+
+  useEffect(() => {
+    const composer = composerRef.current;
+
+    if (!composer) return;
+
+    const observer = new ResizeObserver(resizeComposer);
+
+    observer.observe(composer);
+
+    return () => observer.disconnect();
+  }, [resizeComposer]);
+
   // Send a message (with optional attachments)
   const send = useCallback(
     async (text: string) => {
@@ -254,6 +400,9 @@ export function ChatView({ id }: { id?: string }) {
         if (!target) {
           const created = await repository.createSession();
           target = created.id;
+
+          saveChatEffort(target, effort);
+
           router.replace(`/chat/${target}`);
         }
 
@@ -333,7 +482,7 @@ export function ChatView({ id }: { id?: string }) {
         setAttachments([]);
 
         // Send to repository (mock or FastAPI adapter)
-        await repository.sendMessage(target!, messageContent);
+        await repository.sendMessage(target!, messageContent, effort);
 
         // Reload conversation after response
         const current = await repository.getSession(target!);
@@ -360,7 +509,7 @@ export function ChatView({ id }: { id?: string }) {
         textarea.current?.focus();
       }
     },
-    [id, refresh, router, sending, attachments]
+    [id, refresh, router, sending, attachments, effort]
   );
 
   // Export conversation as Markdown
@@ -664,14 +813,21 @@ export function ChatView({ id }: { id?: string }) {
         )}
 
         <form
-          className="composer"
+          ref={composerRef}
+          className={`composer${multiline ? " composer--multiline" : ""}`}
           onSubmit={(e) => {
             e.preventDefault();
             void send(draft);
           }}
         >
+          <div
+            ref={measureRef}
+            className="composer-measure"
+            aria-hidden="true"
+          />
           <textarea
             ref={textarea}
+            className="composer-input"
             rows={1}
             aria-label="Message Rounds"
             placeholder={
@@ -680,15 +836,7 @@ export function ChatView({ id }: { id?: string }) {
                 : "Ask a diabetes research question..."
             }
             value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value);
-
-              e.target.style.height = "auto";
-              e.target.style.height = `${Math.min(
-                e.target.scrollHeight,
-                160
-              )}px`;
-            }}
+            onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (
                 e.key === "Enter" &&
@@ -740,7 +888,10 @@ export function ChatView({ id }: { id?: string }) {
             <button
               type="button"
               className="upload-button"
-              onClick={() => setUploadOpen((v) => !v)}
+              onClick={() => {
+                setEffortOpen(false);
+                setUploadOpen((prev) => !prev);
+              }}
               aria-label="Upload options"
               aria-expanded={uploadOpen}
               disabled={sending}
@@ -749,8 +900,58 @@ export function ChatView({ id }: { id?: string }) {
             </button>
           </div>
 
+          <div className="effort-wrap" ref={effortRef}>
+            <button
+              type="button"
+              className="effort-trigger"
+              aria-label="Response effort"
+              aria-expanded={effortOpen}
+              aria-controls="effort-options"
+              disabled={sending}
+              onClick={() => {
+                setUploadOpen(false);
+                setEffortOpen((prev) => !prev);
+              }}
+            >
+              <span>{effortLabels[effort]}</span>
+              <ChevronDown size={12} />
+            </button>
+
+            {effortOpen && (
+              <div
+                id="effort-options"
+                className="effort-popover"
+                role="group"
+                aria-label="Effort levels"
+              >
+                {effortOptions.map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    className="effort-option"
+                    aria-pressed={effort === level}
+                    onClick={() => {
+                      setEffort(level);
+
+                      if (id) {
+                        saveChatEffort(id, level);
+                      }
+
+                      setEffortOpen(false);
+                      textarea.current?.focus();
+                    }}
+                  >
+                    <span>{effortLabels[level]}</span>
+                    {effort === level && <Check size={13} />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           <button
             type="submit"
+            className="composer-submit"
             disabled={(!draft.trim() && attachments.length === 0) || sending}
             aria-label="Send message"
           >

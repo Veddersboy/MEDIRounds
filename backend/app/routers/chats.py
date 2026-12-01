@@ -2,7 +2,7 @@
 import logging
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import httpx
@@ -28,8 +28,12 @@ CHATBOT_API_URL = (settings.CHATBOT_API_URL or "").rstrip("/")
 HIDDEN_CONVERSATION_TITLE = "__medirounds_suggestions__"
 
 
+EffortLevel = Literal["low", "medium", "high"]
+
+
 class SendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
+    effort: EffortLevel = "medium"
 
 
 class RenameChatRequest(BaseModel):
@@ -495,6 +499,39 @@ EXPERIENCE_PROMPTS = {
     ),
 }
 
+EFFORT_PROMPTS = {
+    "low": (
+        "Response effort: low. "
+        "Prioritize concise, direct, and efficient responses. "
+        "Focus only on the most relevant clinical findings. "
+        "Avoid unnecessary background, repetition, and elaboration. "
+        "Aim for fewer than 300 words when appropriate."
+    ),
+    "medium": (
+        "Response effort: medium. "
+        "Provide a balanced, evidence-based clinical response. "
+        "Explain relevant findings, clinical considerations, "
+        "and supporting evidence with sufficient detail. "
+        "Avoid unnecessary repetition and excessive elaboration."
+    ),
+    "high": (
+        "Response effort: high. "
+        "Provide a comprehensive and detailed clinical analysis. "
+        "Evaluate relevant evidence, treatment alternatives, "
+        "clinical mechanisms, and guideline recommendations. "
+        "Discuss conflicting findings, limitations, uncertainty, "
+        "and relevant research implications where appropriate."
+    ),
+}
+
+EFFORT_SAFETY_PROMPT = (
+    "Regardless of response effort, preserve clinical accuracy, "
+    "essential medical safety information, relevant citations, "
+    "contraindications, and important uncertainties. "
+    "Do not fabricate evidence or references. "
+    "Adapt response depth to the user's experience level."
+)
+
 @router.post("/{conversation_id}/messages")
 async def send_message(
     conversation_id: UUID,
@@ -531,8 +568,21 @@ async def send_message(
         )
     )
     experience = user_settings.experience if user_settings else ""
-    prefix = EXPERIENCE_PROMPTS.get(experience, "")
-    content = f"{prefix}\n\n{body.content}" if prefix else body.content
+
+    experience_prompt = EXPERIENCE_PROMPTS.get(experience, "")
+    effort_prompt = EFFORT_PROMPTS[body.effort]
+
+    prefix = " ".join(
+        prompt
+        for prompt in (
+            experience_prompt,
+            effort_prompt,
+            EFFORT_SAFETY_PROMPT,
+        )
+        if prompt
+    )
+
+    content = f"{prefix}\n\n{body.content}"
 
     reply = await rag_chat(chat_id, user_id, content)
 

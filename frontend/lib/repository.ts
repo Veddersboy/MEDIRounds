@@ -3,6 +3,7 @@ import {
   ChatSession,
   Message,
   Settings,
+  EffortLevel,
   defaultSettings,
   defaultSuggestions,
 } from "./types";
@@ -314,12 +315,12 @@ export const apiRepository: ChatRepository = {
     );
   },
 
-  async sendMessage(id, content) {
+  async sendMessage(id, content, effort: EffortLevel = "medium") {
     return request<Message>(
       `/api/v1/chats/${encodeURIComponent(id)}/messages`,
       {
         method: "POST",
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, effort }),
       }
     );
   },
