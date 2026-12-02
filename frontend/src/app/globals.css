@@ -372,7 +372,7 @@ html[data-theme="dark"] .main-nav a.selected {
 }
 
 .message.assistant .message-content {
-  white-space: pre-wrap
+  white-space: normal
 }
 
 .copy-button {
@@ -384,6 +384,32 @@ html[data-theme="dark"] .main-nav a.selected {
   margin-top: 10px;
   font-size: 11px;
   align-items: center
+}
+
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px
+}
+
+.message-actions .copy-button {
+  margin-top: 0
+}
+
+.response-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums
+}
+
+.response-timer {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums
 }
 
 /* Inline [n] markers in assistant answers */
