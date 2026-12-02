@@ -3,6 +3,7 @@ import {
   ChatSession,
   Message,
   Settings,
+  Source,
   EffortLevel,
   defaultSettings,
   defaultSuggestions,
@@ -103,7 +104,36 @@ const wait = () =>
 
 // Mock Assistant Response
 const demoResponse =
-  "This is a frontend demonstration. No clinical literature retrieval or AI model is connected yet. Once FastAPI is configured, this message will be replaced by a response from the diabetes-focused research assistant. Verify all clinical decisions against current guidelines and your professional judgment.";
+  "This is a demo response using mock data [1]. This response demonstrates how MEDIrounds would answer a question, as well as how RAG or user-uploaded sources will be cited in its response [1, 2]"
+
+// Example sources in the shape the backend returns, so the sources UI can be tried in mock mode.
+const demoSources: Source[] = [
+  {
+    citationId: 1,
+    documentId: "demo-1",
+    filename: "PMC1752232.json",
+    pmcid: "PMC1752232",
+    title:
+      "Strength training improves muscle quality and insulin sensitivity in Hispanic older adults with type 2 diabetes",
+    url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC1752232/",
+    inLibrary: true,
+    authors: [],
+    pageNumber: null,
+    passage: "Demo excerpt: in mock mode this shows where the cited passage appears.",
+  },
+  {
+    citationId: 2,
+    documentId: "demo-2",
+    filename: "example-upload.pdf",
+    pmcid: null,
+    title: "example-upload",
+    url: null,
+    inLibrary: false,
+    authors: [],
+    pageNumber: 4,
+    passage: "Demo excerpt from an uploaded PDF, which may not have a link or title. The excerpt is still cited.",
+  },
+];
 
 // Mock Repository
 
@@ -211,6 +241,7 @@ export const mockRepository: ChatRepository = {
       role: "assistant",
       content: demoResponse,
       createdAt: now(),
+      sources: demoSources,
     };
 
     chat.messages.push(assistant);

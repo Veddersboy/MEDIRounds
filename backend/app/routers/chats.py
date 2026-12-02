@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.articles import map_sources
 from app.auth import get_current_user
 from app.database import get_db, settings
 from app.models import AuthUser, ChatSession, HiddenConversation, UserSettings
@@ -133,6 +134,7 @@ def map_message(record: dict) -> dict:
         "role": role,
         "content": record["content"],
         "createdAt": record["created_at"],
+        "sources": map_sources(record.get("sources")),
     }
 
 

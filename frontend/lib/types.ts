@@ -2,10 +2,23 @@ export type Role = "user" | "assistant";
 
 export type EffortLevel = "low" | "medium" | "high";
 
-export interface Citation {
+/** A passage the RAG service cited, matched to our article list by the backend (app/articles.py). */
+export interface Source {
+  /** The number used in the answer's [n] markers. Not always 1..n. */
+  citationId: number;
+  /** Identifies the passage, not the article. */
+  documentId: string;
+  filename: string;
+  pmcid: string | null;
+  /** Our article title, the PMC ID, or the uploaded file's name. */
   title: string;
-  url?: string;
-  detail?: string;
+  /** PMC link, or null for uploaded files. */
+  url: string | null;
+  /** True when the article is on our reference list. */
+  inLibrary: boolean;
+  authors: string[];
+  pageNumber: number | null;
+  passage: string;
 }
 
 export interface Attachment {
@@ -31,7 +44,7 @@ export interface Message {
   role: Role;
   content: string;
   createdAt: string;
-  citations?: Citation[];
+  sources?: Source[];
   /** Attachments shown with the message */
   attachments?: Attachment[];
 }
