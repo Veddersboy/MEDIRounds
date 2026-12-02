@@ -13,6 +13,7 @@ import {
   Paperclip,
   Plus,
   Stethoscope,
+  Timer,
   X,
   ChevronDown,
 } from "lucide-react";
@@ -110,6 +111,23 @@ const uid = () =>
   `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 
+/** When the latest question was submitted, and once answered, how long it took. */
+interface ResponseTiming {
+  startedAt: number;
+  elapsedMs?: number;
+  messageId?: string;
+}
+
+/** "4.2s", or "1m 05s" from a minute up. */
+function formatDuration(ms: number): string {
+  const seconds = ms / 1000;
+
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+
+  const whole = Math.floor(seconds);
+  return `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, "0")}s`;
+}
+
 const effortOptions: EffortLevel[] = [
   "low",
   "medium",
@@ -164,6 +182,8 @@ export function ChatView({ id }: { id?: string }) {
   const [effort, setEffort] = useState<EffortLevel>("medium");
   const [effortOpen, setEffortOpen] = useState(false);
   const [multiline, setMultiline] = useState(false);
+  const [timing, setTiming] = useState<ResponseTiming | null>(null);
+  const [now, setNow] = useState(0);
 
   const endRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -212,6 +232,15 @@ export function ChatView({ id }: { id?: string }) {
       active = false;
     };
   }, [id]);
+
+  // Tick the response timer while waiting for an answer
+  useEffect(() => {
+    if (!sending) return;
+
+    const timer = window.setInterval(() => setNow(performance.now()), 100);
+
+    return () => window.clearInterval(timer);
+  }, [sending]);
 
   // Scroll to latest message
   useEffect(() => {
@@ -384,6 +413,11 @@ export function ChatView({ id }: { id?: string }) {
       if (!content && currentAttachments.length === 0) return;
       if (sending) return;
 
+      // Time the whole cycle, from submitting to showing the answer
+      const startedAt = performance.now();
+      setTiming({ startedAt });
+      setNow(startedAt);
+
       setSending(true);
       setError("");
       setDraft("");
@@ -487,8 +521,22 @@ export function ChatView({ id }: { id?: string }) {
         const current = await repository.getSession(target!);
 
         setSession(current);
+
+        // The answer is on screen now; keep its time until the next question
+        const answer = current?.messages.at(-1);
+        setTiming(
+          answer?.role === "assistant"
+            ? {
+                startedAt,
+                elapsedMs: performance.now() - startedAt,
+                messageId: answer.id,
+              }
+            : null
+        );
+
         await refresh();
       } catch (e) {
+        setTiming(null);
         setError(
           e instanceof Error ? e.message : "Message failed to send"
         );
@@ -699,21 +747,34 @@ export function ChatView({ id }: { id?: string }) {
                   </div>
                 )}
 
-                {/* Copy assistant answer */}
+                {/* Copy assistant answer, and how long the latest one took */}
                 {m.role === "assistant" && (
-                  <button
-                    className="copy-button"
-                    onClick={() => void copy(m)}
-                    title="Copy answer"
-                  >
-                    {copied === m.id ? (
-                      <Check size={14} />
-                    ) : (
-                      <Clipboard size={14} />
-                    )}
+                  <div className="message-actions">
+                    <button
+                      className="copy-button"
+                      onClick={() => void copy(m)}
+                      title="Copy answer"
+                    >
+                      {copied === m.id ? (
+                        <Check size={14} />
+                      ) : (
+                        <Clipboard size={14} />
+                      )}
 
-                    {copied === m.id ? "Copied" : "Copy"}
-                  </button>
+                      {copied === m.id ? "Copied" : "Copy"}
+                    </button>
+
+                    {timing?.messageId === m.id &&
+                      timing.elapsedMs !== undefined && (
+                        <span
+                          className="response-time"
+                          title="From sending the question to showing this answer"
+                        >
+                          <Timer size={12} aria-hidden="true" />
+                          Answered in {formatDuration(timing.elapsedMs)}
+                        </span>
+                      )}
+                  </div>
                 )}
               </article>
             ))}
@@ -728,6 +789,12 @@ export function ChatView({ id }: { id?: string }) {
                 <span className="dots">
                   Searching research<span>...</span>
                 </span>
+
+                {timing && (
+                  <span className="response-timer" aria-hidden="true">
+                    {formatDuration(Math.max(0, now - timing.startedAt))}
+                  </span>
+                )}
               </div>
             )}
 
