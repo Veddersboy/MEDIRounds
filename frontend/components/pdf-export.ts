@@ -1,4 +1,5 @@
 import { ChatSession } from "@/lib/types";
+import { sourceLines } from "@/lib/sources";
 
 /**
  * Standard PDF fonts only support basic Latin characters, so swap common
@@ -98,7 +99,7 @@ export async function exportChatAsPdf(session: ChatSession): Promise<void> {
 
     write(toPlainText(m.content), { size: 11, gap: 6 });
 
-    if (m.citations?.length) {
+    if (m.sources?.length) {
       write("Sources", {
         size: 9,
         style: "bold",
@@ -106,12 +107,9 @@ export async function exportChatAsPdf(session: ChatSession): Promise<void> {
         gap: 1,
       });
 
-      m.citations.forEach((c, i) => {
-        write(
-          `${i + 1}. ${toPlainText(c.title)}${c.url ? ` - ${c.url}` : ""}`,
-          { size: 9, color: [90, 90, 90], gap: 1 }
-        );
-      });
+      for (const line of sourceLines(m.sources)) {
+        write(toPlainText(line), { size: 9, color: [90, 90, 90], gap: 1 });
+      }
     }
 
     y += 10;

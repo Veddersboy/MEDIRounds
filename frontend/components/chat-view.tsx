@@ -17,11 +17,10 @@ import {
   ChevronDown,
 } from "lucide-react";
 
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-
 import { useApp } from "./app-provider";
+import { AssistantAnswer } from "./assistant-answer";
 import { repository } from "@/lib/repository";
+import { sourceLines } from "@/lib/sources";
 import { exportChatAsPdf } from "./pdf-export";
 import { SuggestedPrompts } from "./suggested-prompts";
 import { Attachment, ChatSession, Message, EffortLevel } from "@/lib/types";
@@ -517,12 +516,16 @@ export function ChatView({ id }: { id?: string }) {
     if (!session) return;
 
     const body = session.messages
-      .map(
-        (m) =>
-          `## ${m.role === "user" ? "User" : "Rounds"}\n\n${
-            m.role === "user" ? cleanUserContent(m.content) : m.content
-          }`
-      )
+      .map((m) => {
+        const text = m.role === "user" ? cleanUserContent(m.content) : m.content;
+        const sources = m.sources?.length
+          ? `\n\n**Sources**\n\n${sourceLines(m.sources)
+              .map((line) => `- ${line}`)
+              .join("\n")}`
+          : "";
+
+        return `## ${m.role === "user" ? "User" : "Rounds"}\n\n${text}${sources}`;
+      })
       .join("\n\n---\n\n");
 
     const blob = new Blob(
@@ -687,31 +690,14 @@ export function ChatView({ id }: { id?: string }) {
                   </div>
                 )}
 
-                <div className="message-content">
-                  {m.role === "assistant" ? (
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {m.content}
-                    </ReactMarkdown>
-                  ) : (
-                    cleanUserContent(m.content)
-                  )}
-                </div>
-
-                {/* Citations */}
-                {m.citations?.length ? (
-                  <div className="citations">
-                    {m.citations.map((c, i) => (
-                      <a
-                        href={c.url || "#"}
-                        target="_blank"
-                        rel="noreferrer"
-                        key={`${c.title}-${i}`}
-                      >
-                        {c.title}
-                      </a>
-                    ))}
+                {/* Assistant answers carry their sources */}
+                {m.role === "assistant" ? (
+                  <AssistantAnswer content={m.content} sources={m.sources} />
+                ) : (
+                  <div className="message-content">
+                    {cleanUserContent(m.content)}
                   </div>
-                ) : null}
+                )}
 
                 {/* Copy assistant answer */}
                 {m.role === "assistant" && (
