@@ -5,11 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: medirounds-frontend
     ports:
-      - "${FRONTEND_PORT:-3000}:3000"
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-      - /app/.next
+      - "${FRONTEND_PORT:-3000}:8080"
     environment:
       - NEXT_PUBLIC_DATA_MODE=${NEXT_PUBLIC_DATA_MODE:-api}
       - NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
@@ -28,7 +24,7 @@ services:
       dockerfile: Dockerfile
     container_name: medirounds-backend
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "${BACKEND_PORT:-8000}:8080"
     volumes:
       - ./backend:/app
     environment:

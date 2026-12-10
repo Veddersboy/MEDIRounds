@@ -44,7 +44,7 @@ interface FetchResult {
   output_dir: string;
   total: number;
   saved: Array<{ id: string; path: string; title?: string; data?: unknown }>;
-  skipped: Array<{ id: string; path: string }>;
+  skipped: Array<{ id: string; path: string; title?: string; data?: unknown; }>;
   errors: Array<{ id: string; error: string }>;
 }
 
@@ -209,7 +209,7 @@ export function PubMedModal({ isOpen, onClose, onAddToChat }: PubMedModalProps) 
       "http://localhost:8000";
 
     try {
-      const res = await fetch(`${apiBase}/api/v1/pubmed/fetch`, {
+      const res = await fetch(`/api/v1/pubmed/fetch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -250,12 +250,16 @@ export function PubMedModal({ isOpen, onClose, onAddToChat }: PubMedModalProps) 
       );
 
       // If onAddToChat callback is provided, automatically add each fetched article to chat
-      if (onAddToChat && data.saved.length > 0) {
-        for (const item of data.saved) {
-          if (item.data) {
+      // Add newly fetched and previously saved articles to chat
+      if (onAddToChat) {
+        const articlesToAdd = [...data.saved, ...data.skipped];
+
+        for (const item of articlesToAdd) {
+          if (item.data && typeof item.data === "object") {
             const articleData = item.data as Record<string, unknown>;
             const textContent = extractArticleText(articleData);
-            const title = (articleData.title as string) || item.id;
+            const title = (articleData.title as string) || item.title || item.id;
+
             onAddToChat(item.id, title, textContent);
           }
         }
