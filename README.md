@@ -115,3 +115,11 @@ npm run dev
 ```
 - On macOS/Linux, activate the virtual environment with `source ../.venv/bin/activate` and set the database URL with `export DATABASE_URL="postgresql+asyncpg://medirounds_app:pasword123@localhost:5432/medirounds_db"`.
 - The app is then available at http://localhost:3000.
+
+## Known Bugs
+
+### 1. Effort Level Tuning behaves abnormally due to guardrails
+- The addition of new guardrails from the AI infrastructure team posed conflicts with how the prompt tuning of our effort level changes worked.
+
+### 2. User Upload can create race condition
+- the system treats every chat submission, including file uploads, as a prompt, users cannot upload a file independently before submitting a query. As a result, the prompt executes immediately without waiting for the file to finish processing. As a workaround, users must upload the file first, dismiss the resulting "no context" warning, and then submit their question in a follow-up message to receive an accurate answer.
