@@ -1,6 +1,6 @@
 """
 API router for uploading medical documents to the RAG service.
-Proxies PDF uploads and PMC JSON data to the external /uploadmedical endpoint.
+Proxies PDF uploads and PMC JSON data to the external /upload endpoint.
 """
 
 import os
@@ -44,17 +44,20 @@ async def _post_upload_medical(
     content: bytes,
     content_type: str,
 ) -> Any:
-    """Forward a file to the RAG service /uploadmedical endpoint."""
+    """Forward a file to the RAG service /upload endpoint."""
     base_url = _require_chatbot_url()
     api_key = _require_upload_key()
 
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
             response = await client.post(
-                f"{base_url}/uploadmedical",
+                f"{base_url}/upload",
                 headers={
                     "X-User-ID": user_id,
                     "X-Developer-Key": api_key,
+                },
+                data={
+                    "domain": "medical",
                 },
                 files={
                     "files": (filename, content, content_type),
@@ -80,17 +83,20 @@ async def _post_upload_medical(
 async def get_upload_info(
     user: AuthUser = Depends(get_current_user),
 ) -> Any:
-    """Proxy GET /uploadmedical to the RAG service."""
+    """Proxy GET /upload to the RAG service."""
     base_url = _require_chatbot_url()
     api_key = _require_upload_key()
 
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.get(
-                f"{base_url}/uploadmedical",
+                f"{base_url}/upload",
                 headers={
                     "X-User-ID": str(user.id),
                     "X-Developer-Key": api_key,
+                },
+                params={
+                    "domain": "medical",
                 },
             )
 
@@ -115,7 +121,7 @@ async def upload_medical_pdf(
     user: AuthUser = Depends(get_current_user),
 ) -> Any:
     """
-    Upload a PDF to the RAG service's /uploadmedical endpoint.
+    Upload a PDF to the RAG service's /upload endpoint.
     The file is forwarded as multipart/form-data.
     """
     if not file.filename:
@@ -150,7 +156,7 @@ async def upload_pmc_article(
 ) -> Any:
     """
     Upload a PMC article's text content to the RAG service.
-    Converts the PMC article text into a file and sends it to /uploadmedical.
+    Converts the PMC article text into a file and sends it to /upload.
     """
     return await _post_upload_medical(
         user_id=str(user.id),

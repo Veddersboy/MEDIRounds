@@ -379,7 +379,22 @@ def scrape_articles_sync(
 
         out_path = os.path.join(target_dir, f"{norm_id}.json")
         if os.path.isfile(out_path) and not overwrite:
-            results["skipped"].append({"id": norm_id, "path": out_path})
+            try:
+                with open(out_path, "r", encoding="utf-8") as f:
+                    existing_data = json.load(f)
+
+                results["skipped"].append({
+                    "id": norm_id,
+                    "path": out_path,
+                    "title": existing_data.get("title") or norm_id,
+                    "data": existing_data,
+                })
+            except Exception as e:
+                results["errors"].append({
+                    "id": norm_id,
+                    "error": f"Article already exists but could not be read: {e}",
+                })
+
             continue
 
         try:

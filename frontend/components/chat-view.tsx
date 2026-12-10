@@ -57,7 +57,7 @@ async function uploadPdf(file: File): Promise<{ success: boolean; error?: string
   formData.append("file", file);
 
   try {
-    const res = await fetch(`${apiBase}/api/v1/upload/medical`, {
+    const res = await fetch(`/api/v1/upload/medical`, {
       method: "POST",
       body: formData,
       credentials: "include",
@@ -84,7 +84,7 @@ async function uploadPmc(
   content: string,
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const res = await fetch(`${apiBase}/api/v1/upload/medical/pmc`, {
+    const res = await fetch(`/api/v1/upload/medical/pmc`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
