@@ -1,8 +1,14 @@
+# Local development image for the FastAPI backend.
+# docker-compose.yml bind-mounts ./backend over /app, so code edits on the host
+# are picked up by uvicorn's --reload without rebuilding the image.
 FROM python:3.12-slim
 
 WORKDIR /app
 
-# Install system dependencies often required by PostgreSQL adapters (psycopg2)
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# System dependencies often required by PostgreSQL adapters
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     libpq-dev \
@@ -15,5 +21,5 @@ COPY . .
 
 EXPOSE 8000
 
-# Applies pending Alembic migrations, then starts FastAPI (app/main.py) without hot-reload on port 8080.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+# Apply pending Alembic migrations, then start FastAPI with hot-reload on port 8000.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
